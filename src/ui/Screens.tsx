@@ -107,7 +107,7 @@ const HELP: [string, [string, string][]][] = [
   ["RUNNING", [["R", "Run (press again to queue another)"], ["F", "Turn back"], ["Space", "Dive for the crease"]]],
   ["BOWLING", [["1-0", "Delivery"], ["Click / arrows", "Line and length"], ["Q E", "Effort"], ["X", "Over / around the wicket"], ["F", "Field editor"], ["Space, Space", "Run in, release in the green (red = no-ball)"]]],
   ["FIELDING (while bowling)", [["Q / LB", "Switch fielder"], ["Arrows + Shift / stick + RB", "Move and sprint"], ["Space / B", "Dive or slide"], ["J · K / A · X", "Throw to keeper end · bowler end (time the green for a direct hit)"]]],
-  ["GENERAL", [["C", "Camera"], ["P", "Replay"], ["V", "DRS review"], ["Tab", "Scorecard"], ["Esc", "Pause"], ["Gamepad", "A normal · B defend · X grounded · Y loft · LB/RB feet · LT sweep · RT advance"]]],
+  ["GENERAL", [["C", "Camera"], ["P", "Replay"], ["V", "DRS review"], ["Tab", "Scorecard"], ["Esc", "Pause"], ["` then \\", "Developer rig view · 0.25× slow motion"], ["Gamepad", "A normal · B defend · X grounded · Y loft · LB/RB feet · LT sweep · RT advance"]]],
 ];
 
 export function Modal({ ui, engine }: P) {

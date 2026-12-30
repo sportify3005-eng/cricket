@@ -13,6 +13,7 @@ export class Athlete {
   mats: THREE.ShaderMaterial[] = [];
   pose: Pose = newPose();
   info: Solved = { head: V(), chest: V(), handL: V(), handR: V(), batPos: V(), batDir: V(0, -1, 0), batFace: V(0, 0, 1) };
+  readonly boneMatrices: THREE.Matrix4[];
   private matrices = Array.from({ length: BONES }, () => new THREE.Matrix4());
   private hemX = new Spring(90);
   private hemZ = new Spring(90);
@@ -22,6 +23,7 @@ export class Athlete {
   role: Role;
   constructor(role: Role, kit: Kit, look: Look, name: string, num: number) {
     this.role = role;
+    this.boneMatrices = this.matrices;
     for (let i = 0; i < BONES; i++) {
       const b = new THREE.Bone();
       b.matrixAutoUpdate = false;
@@ -54,7 +56,13 @@ export class Athlete {
     this.apply();
   }
   apply() {
+    this.pose.glove = this.role === "batter" ? 1 : 0;
     solve(this.pose, this.matrices, this.info);
+    // keep the hand targets where the hands really are, so blends out of a gripped pose start from them
+    if (this.pose.onBat > 0.5) {
+      this.pose.handL.copy(this.info.handL);
+      this.pose.handR.copy(this.info.handR);
+    }
     for (let i = 0; i < BONES; i++) {
       this.bones[i].matrix.copy(this.matrices[i]);
       this.bones[i].matrixWorldNeedsUpdate = true;

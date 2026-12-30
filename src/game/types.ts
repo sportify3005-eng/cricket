@@ -8,9 +8,9 @@ export type Intent = "defend" | "ground" | "normal" | "loft";
 export type Foot = "front" | "back" | "auto";
 export type Special = "none" | "sweep" | "paddle" | "slogsweep" | "reverse" | "switch" | "scoop" | "ramp" | "heli" | "leave" | "duck" | "advance" | "soft";
 export type ShotId =
-  | "fdef" | "sdrive" | "offdrive" | "coverdrive" | "xcover" | "ondrive" | "flick" | "glance"
+  | "fdef" | "sdrive" | "offdrive" | "coverdrive" | "xcover" | "squaredrive" | "ondrive" | "flick" | "glance"
   | "bdef" | "punch" | "cut" | "latecut" | "uppercut" | "pull" | "hook" | "bglance"
-  | "loft" | "insideout" | "sweep" | "paddle" | "slogsweep" | "reverse" | "switch" | "scoop" | "ramp" | "heli" | "leave" | "duck" | "soft";
+  | "loft" | "insideout" | "sweep" | "paddle" | "slogsweep" | "reverse" | "switch" | "scoop" | "ramp" | "heli" | "leave" | "duck" | "soft" | "block";
 export type Zone = "sweet" | "middle" | "toe" | "shoulder" | "splice" | "inside-edge" | "outside-edge" | "pad" | "miss";
 export type TimingGrade = "Too Early" | "Early" | "Good" | "Perfect" | "Late" | "Too Late";
 

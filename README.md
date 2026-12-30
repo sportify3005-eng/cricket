@@ -19,6 +19,16 @@ In game: **How to play** on the menu, or `Esc`, lists all controls.
 `probe` checks bat/ball contact for every shot; `soak` plays whole matches and reports stalls.
 Captures land in `shots/`.
 
+## Batting rig
+
+- Press `` ` `` in a match for the developer rig view (grip sockets, wrists, elbow poles, forearm axes, palm
+  directions, bat path, contact points, foot locks, limit warnings) and `\` for 0.25x speed.
+- `node scripts/rig-test.mjs` - headless check of every shot for both handednesses (no browser).
+- `node scripts/rig-live.mjs` - the same checks inside the running game (after `npm run build`).
+- `node scripts/rig-shots.mjs coverdrive:0.3:4.2` - front/side contact sheets (`LEFTY=1`, `DEBUG_VIEW=1`).
+- `node scripts/tune-swings.mjs` - regenerates `src/game/anim/swingTuning.ts`; re-run after changing shot keys.
+- Top hand and bottom hand sockets never change, including on the switch hit.
+
 ## Layout
 
     src/game/render   cel/outline shaders, shadows, MRT + ink composite, mesh builder

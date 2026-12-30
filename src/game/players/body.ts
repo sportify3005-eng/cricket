@@ -1,7 +1,7 @@
 /** Sculpted athlete bodies, faces and cricket gear, authored in the rig's rest space and merged into one skinned mesh. */
 import * as THREE from "three";
 import { GeoBuilder, type Ring, type PartOpts, type Weight } from "../render/geo";
-import { B, restMatrices } from "./rig";
+import { B, WRIST, restMatrices } from "./rig";
 import { V, lerp, smooth, range } from "../math";
 
 export type Role = "batter" | "bowler" | "keeper" | "fielder" | "umpire";
@@ -65,7 +65,9 @@ export function buildAthlete(role: Role, kit: Kit, look: Look, detail: number): 
   const sleeveEnd = look.longSleeve ? 0.91 : 1.24;
   for (const s of [1, -1]) {
     const ua = s > 0 ? B.uaL : B.uaR, fa = s > 0 ? B.faL : B.faR;
-    const armW = (_u: number, _v: number, p: THREE.Vector3): Weight => [fa, ua, smooth(range(p.y, 1.115, 1.185))];
+    const tw = s > 0 ? B.twL : B.twR;
+    const armW = (_u: number, _v: number, p: THREE.Vector3): Weight =>
+      p.y > 1.09 ? [fa, ua, smooth(range(p.y, 1.115, 1.185))] : [tw, fa, smooth(range(p.y, 0.93, 1.08))];
     const armCol = (_u: number, _v: number, p: THREE.Vector3) => (p.y > sleeveEnd ? kit.shirt : skin);
     const x = 0.212 * s;
     // deltoid cap blended under the jersey yoke
@@ -78,7 +80,7 @@ export function buildAthlete(role: Role, kit: Kit, look: Look, detail: number): 
       g.loft(profile([[1.228, 0.053 * k, 0.056], [1.262, 0.054 * k, 0.057]], 2, x), S(18), { color: kit.trim, bone: ua }, [false, false]);
       g.loft(profile([[1.245, 0.049 * k, 0.053], [1.33, 0.053 * k, 0.057], [1.41, 0.051 * k, 0.054], [1.452, 0.03, 0.032]], S(8), x), S(18), { color: kit.shirt, bone: ua }, [false, true]);
     } else {
-      g.loft(profile([[0.9, 0.031, 0.029], [0.935, 0.032, 0.031]], 2, x), S(14), { color: kit.trim, bone: fa }, [false, false]);
+      g.loft(profile([[0.9, 0.031, 0.029], [0.935, 0.032, 0.031]], 2, x), S(14), { color: kit.trim, bone: tw }, [false, false]);
     }
   }
 
@@ -302,9 +304,15 @@ function glove(g: GeoBuilder, bone: number, M: THREE.Matrix4, s: number, kit: Ki
   g.tube([L(0.012, -0.046, 0.04), L(0.016, 0, 0.047), L(0.012, 0.046, 0.04)], [0.019, 0.025, 0.019], S(10), o, 8);
   g.tube([L(-0.012, 0.035, 0.03), L(-0.032, 0.046, 0.006), L(-0.026, 0.05, -0.018)], [0.017, 0.015, 0.009], S(8), o, 8); // thumb
   const cx = V(1, 0, 0).transformDirection(M), cy = V(0, 1, 0).transformDirection(M);
-  const cuff = (z: number, rx: number, ry: number): Ring => ({ c: L(0.008, 0, z), rx, rz: ry, x: cx, z: cy, p: 2.6 });
-  g.loft([cuff(0.035, 0.028, 0.043), cuff(0.065, 0.031, 0.038), cuff(0.11, 0.035, 0.037)], S(16), o);
-  g.loft([cuff(0.078, 0.0345, 0.0405), cuff(0.095, 0.037, 0.0405)], S(16), trim, [false, false]);
+  const cuff = (z: number, rx: number, ry: number): Ring => ({ c: L(0.006, 0, z), rx, rz: ry, x: cx, z: cy, p: 2.6 });
+  // Batting cuff: starts in the glove, ends sleeved over the forearm. Its skin weight hands over from the glove to
+  // the forearm across the wrist joint, so there is no seam or gap however the wrist bends.
+  const tw = s > 0 ? B.twL : B.twR;
+  const wristY = V(0, 0, WRIST).applyMatrix4(M).y;
+  const cuffW = keeper ? bone : (_u: number, _v: number, p: THREE.Vector3): Weight => [bone, tw, smooth(range(p.y, wristY - 0.028, wristY + 0.008))];
+  const cuffO: PartOpts = { color: main, bone: cuffW };
+  g.loft([cuff(0.028, 0.027, 0.04), cuff(0.045, 0.029, 0.037), cuff(0.058, 0.03, 0.034), cuff(0.07, 0.0315, 0.033), cuff(0.084, 0.0335, 0.034), cuff(0.1, 0.035, 0.0355), cuff(0.112, 0.0335, 0.0345)], S(16), cuffO);
+  g.loft([cuff(0.084, 0.035, 0.036), cuff(0.1, 0.0368, 0.0375)], S(16), { color: trim.color, bone: cuffW }, [false, false]);
   if (keeper) {
     g.ellipsoid(L(0, -0.015, 0.022), 0.062, 0.072, 0.034, o, S(16), S(10), new THREE.Euler().setFromRotationMatrix(M));
     g.tube([L(-0.02, 0.06, 0.01), L(-0.075, 0.06, -0.01), L(-0.052, -0.02, 0.005)], 0.012, 8, trim, 10);

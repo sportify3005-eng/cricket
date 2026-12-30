@@ -9,7 +9,9 @@ import { Wicket, BallView, Trail, Vfx, BALL_R } from "./world/props";
 import { Athlete } from "./players/athlete";
 import { newPose, copyPose, mixPose, solve, BONES, B, type Pose, type Solved } from "./players/rig";
 import type { Role, Kit, Look } from "./players/body";
-import { SHOTS, stancePose, swingPose, planSwing, type SwingPlan } from "./anim/batting";
+import { SHOTS, stancePose, swingPose, planSwing, phaseAt, fitImpact, recoverPose, RECOVERY, STEP_WINDOW, type SwingPlan } from "./anim/batting";
+import { RigDebug } from "./debug/rigDebug";
+import { checkRig } from "./debug/rigCheck";
 import * as A from "./anim/actions";
 import { STEP, newBall, cloneBall, stepBall, predict, solveDelivery, sweepBat, faceFor, rebound, edgeRebound, hitCapsule, ZONE_EFF, type BallState, type BatFrame, type BatHit, type Sample, type Surface } from "./sim/ball";
 import { TEAMS, newInnings, pickBowler, arsenal, isSpinner, maxOversPer, powerplayOvers, bouncerLimit, overStr, PRESETS_FIELD, validateField, aiDelivery, aiShot, type XZ } from "./sim/match";
@@ -591,10 +593,11 @@ export class Engine {
     if (special === "ramp") return { id: "ramp", foot: "back" };
     if (special === "heli") return { id: "heli", foot: "front" };
     const a = az ?? (lx > 0.3 ? 45 : lx < -0.12 ? -58 : 0);
-    if (intent === "defend") return { id: f === "front" ? "fdef" : "bdef", foot: f };
+    if (intent === "defend") return { id: this.released && r.length < 2.8 && r.height < 0.5 ? "block" : f === "front" ? "fdef" : "bdef", foot: f };
     let id: ShotId;
     if (f === "front") {
       if (a > 108) id = "latecut";
+      else if (a > 68) id = "squaredrive";
       else if (a > 54) id = "xcover";
       else if (a > 30) id = "coverdrive";
       else if (a > 10) id = "offdrive";
@@ -677,6 +680,7 @@ export class Engine {
       target.y += clamp(along, -0.3, 0.3);
     }
     const plan = planSwing(id, s, target, face, adv);
+    this.startStance(plan);
     if (meetable && target) {
       // tilt the handle so the required face normal is achievable
       const k = plan.keys[3];
@@ -685,15 +689,60 @@ export class Engine {
       const g = target.clone().addScaledVector(d, -0.66).addScaledVector(face, -0.048);
       k.d = [d.x, d.y, d.z];
       k.g = [g.x, g.y, g.z];
-      plan.dir[3].v.copy(d);
       plan.grip[3].v.copy(g);
+      fitImpact(plan, target);
     }
     const rate = meetable ? clamp(D / tc, 0.55, 2.6) : 1;
     this.swing = { plan, t: 0, rate, err, grade, intent, prev: null, hit: false, shudder: 0, P, dirOut };
-    if (meetable && target) this.reachFor(plan, V(this.batterX + target.z * s, target.y, CREASE_Z - target.x));
+    const contactWorld = target ? V(this.batterX + target.z * s, target.y, CREASE_Z - target.x) : null;
+    if (meetable && contactWorld) this.reachFor(plan, contactWorld);
+    this.dbgShot = { name: shot.name, predicted: contactWorld, impact: null, path: [] };
+    if (this.rigDebug) this.traceSwing();
     this.ui.timing = id === "leave" || id === "duck" ? null : { grade, ms: Math.round(err * 1000), shot: shot.name, zone: "miss" };
     this.sound.swish();
     this.emit();
+  }
+
+  /** Remember the pose and feet the swing starts from, so nothing snaps when the shot is triggered. */
+  private startStance(plan: SwingPlan) {
+    const s = this.s;
+    copyPose(this.swingStart, this.striker.pose);
+    const p = this.swingStart;
+    const front = s > 0 ? p.footL : p.footR, back = s > 0 ? p.footR : p.footL;
+    plan.from = { ff: [front.x * s, front.z], bf: [back.x * s, back.z], fy: (s > 0 ? p.yawL : p.yawR) * s, by: (s > 0 ? p.yawR : p.yawL) * s };
+  }
+  private swingStart = newPose();
+  private feetKeep = newPose();
+
+  private traceSwing() {
+    const sw = this.swing!;
+    for (let i = 0; i <= 36; i++) {
+      const f = this.batFrameAt((sw.plan.D + 0.46) * (i / 36));
+      this.dbgShot.path.push(f.pos.clone().addScaledVector(f.dir, 0.66));
+    }
+  }
+  private rigDebug: RigDebug | null = null;
+  private dbgShot: { name: string; predicted: THREE.Vector3 | null; impact: THREE.Vector3 | null; path: THREE.Vector3[] } = { name: "", predicted: null, impact: null, path: [] };
+  private dbgTime = 0;
+  toggleRigDebug(on = !this.rigDebug) {
+    if (on && !this.rigDebug) this.rigDebug = new RigDebug(this.renderer.domElement);
+    else if (!on && this.rigDebug) { this.rigDebug.dispose(); this.rigDebug = null; }
+  }
+  private drawRigDebug() {
+    if (!this.rigDebug) return;
+    const phase = this.ui.phase;
+    if (phase === "replay" || phase === "menu" || phase === "toss") return this.rigDebug.clear();
+    const sw = this.swing, t = sw?.t ?? 0, D = sw?.plan.D ?? 1;
+    // which feet are in the air right now (index 0 = left)
+    const p = this.striker.pose;
+    const lifted: [boolean, boolean] = [p.footL.y > 0.093, p.footR.y > 0.093];
+    if (sw && t < D * STEP_WINDOW.back[1] && this.s) {
+      if (p.footL.y > 0.0901) lifted[0] = true;
+      if (p.footR.y > 0.0901) lifted[1] = true;
+    }
+    const dt = Math.max(0, this.time - this.dbgTime);
+    this.dbgTime = this.time;
+    this.rigDebug.draw(this.striker, this.rig.camera, { ...this.dbgShot, name: sw ? this.dbgShot.name : "Guard", phase: sw ? phaseAt(D, t) : "Idle" }, dt, lifted);
   }
 
   /** Closed loop: move weight, feet and hands until the solved sweet spot arrives on the contact point. */
@@ -708,7 +757,11 @@ export class Engine {
         const k = plan.keys[i];
         k.hip[0] += w * 0.3; k.hip[2] += off * 0.55; k.hip[1] = clamp(k.hip[1] + up * 0.45, 0.46, 0.95);
         k.lean = clamp(k.lean + off * 0.5, 0.05, 0.85);
-        k.g[0] += w; k.g[1] += up; k.g[2] += off;
+        // full correction into impact; afterwards the hands only follow the torso
+        const through = i < 4;
+        k.g[0] += through ? w : w * 0.3;
+        k.g[1] = clamp(k.g[1] + (through ? up : up * 0.45), 0.35, 1.75);
+        k.g[2] += through ? off : off * 0.55;
         if (it < 2 && plan.shot.fam === "cut") k.bf[1] += off * 0.5;
       }
       // hands already as low (or high) as they go: angle the blade to make up the difference
@@ -720,7 +773,6 @@ export class Engine {
         d.y += clamp(up, -0.4, 0.4) * 1.4;
         d.normalize();
         k.d = [d.x, d.y, d.z];
-        plan.dir[3].v.copy(d);
         plan.face.addScaledVector(d, -plan.face.dot(d)).normalize();
         const shift = before.sub(d).multiplyScalar(0.66 * 0.5);
         k.g[0] += shift.x; k.g[1] += shift.y; k.g[2] += shift.z;
@@ -741,6 +793,17 @@ export class Engine {
   private aiPlanned: ReturnType<typeof aiShot> | null = null;
 
   private poseStriker(p: Pose, swingT: number | null) {
+    this.poseStrikerRaw(p, swingT);
+    if (this.swing && swingT !== null && swingT < 0.14) {
+      // ease the upper body out of the pose held at the trigger; the feet are already stepping from there
+      const k = this.feetKeep;
+      copyPose(k, p);
+      mixPose(p, this.swingStart, p, smooth(swingT / 0.14));
+      p.footL.copy(k.footL); p.footR.copy(k.footR);
+      p.yawL = k.yawL; p.yawR = k.yawR; p.heelL = k.heelL; p.heelR = k.heelR;
+    }
+  }
+  private poseStrikerRaw(p: Pose, swingT: number | null) {
     const s = this.s;
     const look = this.striker.toLocal(this.released && this.ball.p.y > -1 ? this.ball.p : this.bowler.group.position.clone().setY(1.7));
     if (this.swing && swingT !== null) {
@@ -770,6 +833,7 @@ export class Engine {
     const sw = this.swing!;
     sw.hit = true;
     const b = this.ball;
+    this.dbgShot.impact = b.p.clone();
     const vin = b.v.clone();
     let n = bat.face.clone();
     if (vin.dot(n) > 0) n.negate();
@@ -1285,6 +1349,8 @@ export class Engine {
   }
   private runStarted = false;
   private batInHand(p: Pose, reach: boolean) {
+    p.onBat = 0;
+    p.carry = 1;
     p.onBat = 0;
     p.bat.copy(p.handR);
     p.batDir.set(0.05, reach ? -0.35 : -0.6, reach ? 1 : 0.7).normalize();
@@ -1816,7 +1882,7 @@ export class Engine {
       this.timer.update(ts);
       const raw = this.timer.getDelta();
       if (this.pipe.adapt(raw)) this.resize();
-      this.tick(Math.min(raw, 1 / 12));
+      this.tick(Math.min(raw, 1 / 12) * (this.rigDebug?.slow ? 0.25 : 1));
     };
     requestAnimationFrame(loop);
   }
@@ -1827,6 +1893,7 @@ export class Engine {
     if (render) {
       this.draw();
       this.flush();
+      this.drawRigDebug();
     }
   }
 
@@ -2067,13 +2134,10 @@ export class Engine {
       const sw = this.swing;
       const sp = this.striker.pose;
       this.poseStriker(sp, sw ? sw.t : null);
-      if (sw && sw.t > sw.plan.D + 1.1) {
+      if (sw && sw.t > sw.plan.D + RECOVERY.at) {
         stancePose(this.scratchPose, s, this.time, 0, 0, this.striker.toLocal(b.p));
-        const back = range(sw.t, sw.plan.D + 1.1, sw.plan.D + 1.8);
-        mixPose(sp, sp, this.scratchPose, smooth(back));
-        // step back into guard: feet lift rather than skate
-        sp.footL.y += Math.sin(Math.PI * back) * 0.09;
-        sp.footR.y += Math.sin(Math.PI * range(back, 0.15, 1)) * 0.07;
+        copyPose(this.feetKeep, sp);
+        recoverPose(sp, this.feetKeep, this.scratchPose, s, range(sw.t, sw.plan.D + RECOVERY.at, sw.plan.D + RECOVERY.at + RECOVERY.len));
       }
       this.striker.group.rotation.y = (s * Math.PI) / 2;
       this.striker.group.position.set(this.batterX, 0, CREASE_Z);
@@ -2268,6 +2332,7 @@ export class Engine {
   }
   dispose() {
     this.disposed = true;
+    this.toggleRigDebug(false);
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("keyup", this.onKeyUp);
@@ -2359,6 +2424,9 @@ export class Engine {
     if (e.repeat) return;
     this.sound.unlock();
     const ph = this.ui.phase;
+    // developer rig view
+    if (e.code === "Backquote") return void this.toggleRigDebug();
+    if (e.code === "Backslash" && this.rigDebug) return void (this.rigDebug.slow = !this.rigDebug.slow);
     if (e.code === "Escape") {
       if (ph !== "menu") this.setPanel(this.ui.showPanel === "none" ? "pause" : "none");
       return;
@@ -2580,7 +2648,11 @@ export class Engine {
       this.rig.cut("free");
       this.rig.update(0.016, this.ball.p, this.bowler.group.position, this.s);
       this.draw();
+      this.flush();
+      this.drawRigDebug();
     },
+    /** rig regression checks on the batter as currently posed */
+    rig: () => ({ ...checkRig(this.striker.info, this.striker.pose.top), top: this.striker.pose.top }),
     info: () => ({
       phase: this.ui.phase, ball: this.ball.p.toArray().map((v) => +v.toFixed(2)), v: +this.ball.v.length().toFixed(1), timing: this.ui.timing,
       runs: this.inn?.runs, wickets: this.inn?.wickets, balls: this.inn?.balls, calls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles,
